@@ -1,0 +1,360 @@
+<template>
+  <div class="page-layout">
+    <!-- Header -->
+    <header class="page-header">
+      <div class="header-inner">
+        <el-button :icon="ArrowLeft" text @click="$router.push('/')">返回列表</el-button>
+        <span class="page-title">{{ project?.title || '项目详情' }}</span>
+        <el-tag :type="statusTagType(project?.status)" v-if="project">
+          {{ statusLabel(project.status) }}
+        </el-tag>
+      </div>
+    </header>
+
+    <main class="detail-main">
+      <div v-if="loadingProject" class="center-box">
+        <el-skeleton :rows="5" animated />
+      </div>
+
+      <template v-else-if="project">
+        <!-- 操作栏 -->
+        <el-card class="action-bar" shadow="never">
+          <div class="action-row">
+            <!-- 生成大纲 -->
+            <el-button
+              type="primary"
+              :icon="MagicStick"
+              :loading="generating"
+              :disabled="generating || isGenerating"
+              @click="handleGenerate"
+            >
+              {{ generating || isGenerating ? '生成中...' : '重新生成大纲' }}
+            </el-button>
+
+            <!-- 下载 PPTX -->
+            <div class="download-group">
+              <el-select v-model="selectedTheme" style="width:150px" size="default">
+                <el-option label="蓝色商务" value="BLUE_BUSINESS" />
+                <el-option label="白色简约" value="WHITE_MINIMAL" />
+                <el-option label="深色科技" value="DARK_TECH" />
+              </el-select>
+              <el-button
+                :icon="Download"
+                :loading="downloading"
+                :disabled="!hasOutline || downloading"
+                @click="handleDownload"
+              >
+                下载 PPTX
+              </el-button>
+            </div>
+          </div>
+
+          <!-- SSE 进度条 -->
+          <div v-if="generating || isGenerating" class="progress-section">
+            <el-steps :active="stepIndex" align-center finish-status="success" process-status="process">
+              <el-step title="排队" description="等待处理" />
+              <el-step title="生成中" description="LLM 生成大纲" />
+              <el-step title="校验中" description="JSON Schema 校验" />
+              <el-step title="持久化" description="保存到数据库" />
+              <el-step title="完成" description="大纲已就绪" />
+            </el-steps>
+            <div v-if="sseMessage" class="sse-message">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              {{ sseMessage }}
+            </div>
+          </div>
+
+          <!-- 错误提示 -->
+          <el-alert v-if="sseError" type="error" :title="sseError" show-icon :closable="false" style="margin-top:12px" />
+        </el-card>
+
+        <!-- 大纲树 -->
+        <el-card v-if="hasOutline" class="outline-card" shadow="never">
+          <template #header>
+            <div class="card-header-row">
+              <span class="section-title">
+                <el-icon><List /></el-icon> 大纲结构
+              </span>
+              <span class="outline-meta">
+                {{ outline.chapters?.length || 0 }} 章 ·
+                {{ totalPages }} 页
+              </span>
+            </div>
+          </template>
+
+          <el-collapse v-model="expandedChapters">
+            <el-collapse-item
+              v-for="chapter in outline.chapters"
+              :key="chapter.chapterId"
+              :name="chapter.chapterId"
+            >
+              <template #title>
+                <div class="chapter-title">
+                  <el-tag type="primary" size="small" style="margin-right:8px">
+                    第 {{ chapter.order }} 章
+                  </el-tag>
+                  <span>{{ chapter.title }}</span>
+                  <span class="chapter-page-count">{{ chapter.pages?.length || 0 }} 页</span>
+                </div>
+              </template>
+
+              <div class="pages-list">
+                <div
+                  v-for="page in chapter.pages"
+                  :key="page.pageId"
+                  class="page-item"
+                >
+                  <div class="page-headline">
+                    <el-icon size="14" color="#1565C0"><Document /></el-icon>
+                    <span>{{ page.headline }}</span>
+                  </div>
+                  <div class="keypoints-row">
+                    <el-tag
+                      v-for="(kp, idx) in page.keyPoints"
+                      :key="idx"
+                      size="small"
+                      type="info"
+                      class="kp-tag"
+                    >
+                      {{ kp }}
+                    </el-tag>
+                  </div>
+                </div>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
+        </el-card>
+
+        <!-- 空状态：大纲未生成 -->
+        <el-card v-else-if="!generating && !isGenerating" class="outline-card" shadow="never">
+          <el-empty description="大纲尚未生成，点击「重新生成大纲」开始">
+            <el-button type="primary" @click="handleGenerate">立即生成</el-button>
+          </el-empty>
+        </el-card>
+
+        <!-- 项目信息 -->
+        <el-card class="info-card" shadow="never">
+          <template #header><span class="section-title"><el-icon><InfoFilled /></el-icon> 项目信息</span></template>
+          <el-descriptions :column="3" border size="small">
+            <el-descriptions-item label="输入类型">{{ project.sourceType }}</el-descriptions-item>
+            <el-descriptions-item label="目标页数">{{ project.targetPageCount }}</el-descriptions-item>
+            <el-descriptions-item label="语言">{{ project.language }}</el-descriptions-item>
+            <el-descriptions-item label="AI 模型">{{ project.modelConfig?.provider }}</el-descriptions-item>
+            <el-descriptions-item label="Prompt 策略">{{ project.promptStrategy }}</el-descriptions-item>
+            <el-descriptions-item label="目标受众">{{ project.targetAudience || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="主题/文档" :span="3">
+              <el-text truncated style="max-width:600px">{{ project.sourceText }}</el-text>
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+      </template>
+    </main>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled } from '@element-plus/icons-vue'
+import { getProject, getOutline, triggerGenerate, downloadPptx } from '../api'
+
+const route = useRoute()
+const projectId = route.params.id
+
+const loadingProject = ref(false)
+const project = ref(null)
+const outline = ref(null)
+const generating = ref(false)
+const downloading = ref(false)
+const sseMessage = ref('')
+const sseError = ref('')
+const stepIndex = ref(0)
+const selectedTheme = ref('BLUE_BUSINESS')
+const expandedChapters = ref([])
+
+let eventSource = null
+
+const isGenerating = computed(() =>
+  project.value?.status === 'OUTLINE_GENERATING'
+)
+
+const hasOutline = computed(() =>
+  outline.value?.chapters?.length > 0
+)
+
+const totalPages = computed(() =>
+  outline.value?.chapters?.reduce((sum, ch) => sum + (ch.pages?.length || 0), 0) || 0
+)
+
+const STAGE_STEP = { QUEUED: 0, GENERATING: 1, VALIDATING: 2, PERSISTING: 3, DONE: 4 }
+
+// ---- Load project ----
+
+async function loadProject() {
+  loadingProject.value = true
+  try {
+    const res = await getProject(projectId)
+    project.value = res.data
+    await loadOutline()
+    // 若状态为 GENERATING，自动接入 SSE
+    if (project.value?.status === 'OUTLINE_GENERATING') {
+      subscribeSSE()
+    }
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    loadingProject.value = false
+  }
+}
+
+async function loadOutline() {
+  try {
+    const res = await getOutline(projectId)
+    outline.value = res.data
+    if (outline.value?.chapters?.length > 0) {
+      expandedChapters.value = [outline.value.chapters[0]?.chapterId]
+    }
+  } catch {
+    // 大纲尚未生成时忽略错误
+  }
+}
+
+// ---- Generate ----
+
+async function handleGenerate() {
+  generating.value = true
+  sseError.value = ''
+  sseMessage.value = ''
+  stepIndex.value = 0
+  try {
+    await triggerGenerate(projectId, {
+      promptStrategy: project.value?.promptStrategy,
+      modelProvider: project.value?.modelConfig?.provider
+    })
+    subscribeSSE()
+  } catch (e) {
+    generating.value = false
+    ElMessage.error(e.message)
+  }
+}
+
+function subscribeSSE() {
+  if (eventSource) { eventSource.close() }
+
+  const url = `/api/v1/projects/${projectId}/outlines/stream`
+  eventSource = new EventSource(url)
+
+  eventSource.addEventListener('PROGRESS', e => {
+    const data = JSON.parse(e.data)
+    sseMessage.value = data.message || ''
+    stepIndex.value = STAGE_STEP[data.stage] ?? stepIndex.value
+  })
+
+  eventSource.addEventListener('DONE', async () => {
+    stepIndex.value = 4
+    sseMessage.value = ''
+    generating.value = false
+    eventSource.close()
+    // 重新加载数据
+    await loadProject()
+    ElMessage.success('大纲生成完成！')
+  })
+
+  eventSource.addEventListener('ERROR', e => {
+    const data = JSON.parse(e.data)
+    sseError.value = data.message || 'LLM 生成失败'
+    generating.value = false
+    eventSource.close()
+  })
+
+  eventSource.onerror = () => {
+    if (generating.value) {
+      sseError.value = 'SSE 连接中断'
+      generating.value = false
+    }
+    eventSource.close()
+  }
+}
+
+// ---- Download ----
+
+async function handleDownload() {
+  downloading.value = true
+  try {
+    await downloadPptx(projectId, selectedTheme.value)
+  } catch (e) {
+    ElMessage.error('下载失败：' + e.message)
+  } finally {
+    downloading.value = false
+  }
+}
+
+// ---- Helpers ----
+
+function statusLabel(s) {
+  const map = {
+    CREATED: '已创建', OUTLINE_GENERATING: '生成中',
+    OUTLINE_DONE: '大纲完成', CONTENT_ENRICHING: '补全中',
+    CONTENT_DONE: '内容完成', EVALUATING: '评估中',
+    EVALUATED: '已评估', FAILED: '失败'
+  }
+  return map[s] || s
+}
+
+function statusTagType(s) {
+  if (s === 'FAILED') return 'danger'
+  if (s === 'OUTLINE_DONE' || s === 'CONTENT_DONE' || s === 'EVALUATED') return 'success'
+  if (s === 'OUTLINE_GENERATING' || s === 'CONTENT_ENRICHING' || s === 'EVALUATING') return 'warning'
+  return 'info'
+}
+
+onMounted(() => loadProject())
+onUnmounted(() => { if (eventSource) eventSource.close() })
+</script>
+
+<style scoped>
+.page-layout { min-height: 100vh; background: #f5f7fa; }
+
+.page-header {
+  background: #fff;
+  border-bottom: 1px solid #e4e7ed;
+  position: sticky; top: 0; z-index: 100;
+}
+.header-inner {
+  max-width: 1100px; margin: 0 auto;
+  padding: 14px 24px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.page-title { font-size: 16px; font-weight: 600; }
+
+.detail-main { max-width: 1100px; margin: 0 auto; padding: 28px 24px; display: flex; flex-direction: column; gap: 20px; }
+
+.center-box { display: flex; justify-content: center; padding: 60px 0; }
+
+/* Action bar */
+.action-bar {}
+.action-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.download-group { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.progress-section { margin-top: 24px; }
+.sse-message { margin-top: 12px; color: #606266; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+
+/* Outline */
+.section-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 15px; }
+.card-header-row { display: flex; align-items: center; justify-content: space-between; }
+.outline-meta { font-size: 13px; color: #909399; }
+
+.chapter-title { display: flex; align-items: center; gap: 4px; font-weight: 500; width: 100%; }
+.chapter-page-count { margin-left: auto; font-size: 12px; color: #909399; padding-right: 12px; }
+
+.pages-list { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
+.page-item { background: #fafafa; border-radius: 8px; padding: 12px 16px; border: 1px solid #f0f0f0; }
+.page-headline { display: flex; align-items: center; gap: 6px; font-weight: 500; margin-bottom: 8px; }
+
+.keypoints-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.kp-tag { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Info card */
+.info-card {}
+</style>

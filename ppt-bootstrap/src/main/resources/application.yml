@@ -148,6 +148,10 @@ app:
       api-key: ${BING_SEARCH_KEY:}
       enabled: false
 
+  image:
+    unsplash:
+      access-key: ${UNSPLASH_ACCESS_KEY:}
+
   outline:
     staged-generation-threshold: 12
     map-reduce-char-threshold: 8000

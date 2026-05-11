@@ -8,16 +8,29 @@ import com.ppt.domain.model.OutlineProject;
 import com.ppt.domain.model.PptTheme;
 import com.ppt.domain.port.OutlineProjectRepository;
 import com.ppt.domain.port.PptGeneratorPort;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.sl.usermodel.TextParagraph;
 import org.apache.poi.sl.usermodel.VerticalAlignment;
 import org.apache.poi.xslf.usermodel.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.awt.*;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Apache POI 实现的 PPTX 生成器
@@ -32,9 +45,12 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
     private static final Logger log = LoggerFactory.getLogger(PptxGeneratorAdapter.class);
 
     private final OutlineProjectRepository projectRepository;
+    private final UnsplashFetcher unsplashFetcher;
 
-    public PptxGeneratorAdapter(OutlineProjectRepository projectRepository) {
+    public PptxGeneratorAdapter(OutlineProjectRepository projectRepository,
+                                @Value("${app.image.unsplash.access-key:}") String unsplashAccessKey) {
         this.projectRepository = projectRepository;
+        this.unsplashFetcher = new UnsplashFetcher(unsplashAccessKey);
     }
 
     @Override
@@ -154,13 +170,21 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
     // 内容页（三种布局循环使用）
     // ----------------------------------------------------------------
 
-    private enum SlideLayout { CLASSIC, NUMBERED, TWO_COLUMN }
+    private enum SlideLayout { CLASSIC, NUMBERED, TWO_COLUMN, IMAGE_LEFT, IMAGE_RIGHT }
 
+    /** 5 种布局循环：图片布局仅在 3-6 条时参与轮换 */
     private SlideLayout selectLayout(int pageOrder, int keyPointCount) {
         if (keyPointCount <= 2) return SlideLayout.CLASSIC;
         if (keyPointCount >= 7) return SlideLayout.TWO_COLUMN;
-        // 3-6 条时按页码循环：0=CLASSIC, 1=NUMBERED, 2=TWO_COLUMN
-        return SlideLayout.values()[(pageOrder - 1) % 3];
+        // 3-6 条时按页码在 5 种布局间循环
+        SlideLayout[] cycle = {
+            SlideLayout.CLASSIC,
+            SlideLayout.NUMBERED,
+            SlideLayout.IMAGE_LEFT,
+            SlideLayout.TWO_COLUMN,
+            SlideLayout.IMAGE_RIGHT
+        };
+        return cycle[(pageOrder - 1) % cycle.length];
     }
 
     private void addContentSlide(XMLSlideShow pptx, OutlinePage page, ThemeConfig cfg) {
@@ -184,9 +208,11 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
         if (hasContent) {
             SlideLayout layout = selectLayout(page.getPageOrder(), keyPoints.size());
             switch (layout) {
-                case NUMBERED   -> addNumberedLayout(slide, keyPoints, cfg);
-                case TWO_COLUMN -> addTwoColumnLayout(slide, keyPoints, cfg);
-                default         -> addClassicLayout(slide, keyPoints, cfg);
+                case NUMBERED    -> addNumberedLayout(slide, keyPoints, cfg);
+                case TWO_COLUMN  -> addTwoColumnLayout(slide, keyPoints, cfg);
+                case IMAGE_LEFT  -> addImageLayout(pptx, slide, headline, keyPoints, cfg, true);
+                case IMAGE_RIGHT -> addImageLayout(pptx, slide, headline, keyPoints, cfg, false);
+                default          -> addClassicLayout(slide, keyPoints, cfg);
             }
         }
     }
@@ -209,30 +235,33 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
     }
 
     /**
-     * 布局 A：经典项目符号列表（全宽，均匀间距）
-     * 适合 1-2 条或任意条数的兜底布局
+     * 布局 A：经典项目符号列表
+     * 每条独立文本框精确 Y 定位，确保内容均匀填满全页，不堆在顶部
      */
     private void addClassicLayout(XSLFSlide slide, List<String> keyPoints, ThemeConfig cfg) {
         int count = keyPoints.size();
-        double contentH = 580.0;
-        double fontSize = Math.max(16.0, Math.min(24.0, contentH / count / 3.5));
-        double lineH = fontSize * 1.35;
-        double spaceBefore = Math.max(10.0, (contentH - count * lineH) / (count + 1));
-
-        XSLFTextBox box = slide.createTextBox();
-        box.setAnchor(new Rectangle(60, 100, 1160, 580));
+        // 内容区：标题条底部 100 → 页面底部 700（留 20pt 底边距）
+        double startY = 100.0;
+        double contentH = 600.0;
+        double itemH = contentH / count;
+        double fontSize = Math.max(16.0, Math.min(24.0, itemH * 0.42));
 
         for (int i = 0; i < count; i++) {
-            XSLFTextParagraph para = (i == 0)
-                    ? box.getTextParagraphs().get(0)
-                    : box.addNewTextParagraph();
-            para.setBullet(true);
-            para.setBulletCharacter("▸");
-            para.setIndent(20.0);
-            para.setSpaceBefore(spaceBefore);
+            double itemY = startY + i * itemH;
+
+            // 左侧装饰色块（细条，起视觉引导作用）
+            XSLFTextBox accent = slide.createTextBox();
+            accent.setAnchor(new Rectangle(60, (int)(itemY + itemH * 0.25), 6, (int)(itemH * 0.5)));
+            fillTextBoxBackground(accent, cfg.accentColor);
+
+            // 内容文字
+            XSLFTextBox textBox = slide.createTextBox();
+            textBox.setAnchor(new Rectangle(80, (int) itemY, 1160, (int) itemH));
+            textBox.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            XSLFTextParagraph para = textBox.getTextParagraphs().get(0);
             para.setLineSpacing(130.0);
             XSLFTextRun run = para.addNewTextRun();
-            run.setText(keyPoints.get(i));
+            run.setText("▸  " + keyPoints.get(i));
             run.setFontSize(fontSize);
             run.setFontColor(cfg.bodyColor);
             run.setFontFamily("微软雅黑");
@@ -285,7 +314,7 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
     }
 
     /**
-     * 布局 C：双列项目符号（左右各一列，中间分隔线）
+     * 布局 C：双列（左右各一列，每条独立文本框精确 Y 定位）
      * 适合 7 条及以上，节省纵向空间
      */
     private void addTwoColumnLayout(XSLFSlide slide, List<String> keyPoints, ThemeConfig cfg) {
@@ -293,33 +322,53 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
         int leftCount = (count + 1) / 2;   // ceil(count/2)
         int rightCount = count - leftCount;
 
-        double colH = 580.0;
-        double fontSize = Math.max(15.0, Math.min(20.0, colH / leftCount / 3.2));
-
-        // 左列
-        XSLFTextBox leftBox = slide.createTextBox();
-        leftBox.setAnchor(new Rectangle(60, 100, 570, 580));
-        fillColumnBullets(leftBox, keyPoints.subList(0, leftCount), fontSize, colH, cfg);
+        double startY = 100.0;
+        double contentH = 600.0;
+        // 按较多的那一列计算行高
+        double itemH = contentH / leftCount;
+        double fontSize = Math.max(15.0, Math.min(20.0, itemH * 0.42));
 
         // 中间分隔线
         XSLFTextBox divider = slide.createTextBox();
-        divider.setAnchor(new Rectangle(645, 120, 3, 540));
+        divider.setAnchor(new Rectangle(643, 110, 4, 580));
         fillTextBoxBackground(divider, cfg.accentColor);
 
-        // 右列
-        if (rightCount > 0) {
-            XSLFTextBox rightBox = slide.createTextBox();
-            rightBox.setAnchor(new Rectangle(660, 100, 570, 580));
-            fillColumnBullets(rightBox, keyPoints.subList(leftCount, count), fontSize, colH, cfg);
+        // 左列：每条独立文本框
+        for (int i = 0; i < leftCount; i++) {
+            double itemY = startY + i * itemH;
+            XSLFTextBox box = slide.createTextBox();
+            box.setAnchor(new Rectangle(60, (int) itemY, 570, (int) itemH));
+            box.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            XSLFTextParagraph para = box.getTextParagraphs().get(0);
+            para.setLineSpacing(130.0);
+            XSLFTextRun run = para.addNewTextRun();
+            run.setText("▸  " + keyPoints.get(i));
+            run.setFontSize(fontSize);
+            run.setFontColor(cfg.bodyColor);
+            run.setFontFamily("微软雅黑");
+        }
+
+        // 右列：每条独立文本框（行高与左列一致保持对齐）
+        for (int i = 0; i < rightCount; i++) {
+            double itemY = startY + i * itemH;
+            XSLFTextBox box = slide.createTextBox();
+            box.setAnchor(new Rectangle(660, (int) itemY, 570, (int) itemH));
+            box.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            XSLFTextParagraph para = box.getTextParagraphs().get(0);
+            para.setLineSpacing(130.0);
+            XSLFTextRun run = para.addNewTextRun();
+            run.setText("▸  " + keyPoints.get(leftCount + i));
+            run.setFontSize(fontSize);
+            run.setFontColor(cfg.bodyColor);
+            run.setFontFamily("微软雅黑");
         }
     }
 
-    /** 辅助：向文本框填充带项目符号的段落列表 */
-    private void fillColumnBullets(XSLFTextBox box, List<String> points,
+    // 以下旧方法已被上面替换，保留编译占位避免引用报错
+    @SuppressWarnings("unused")
+    private void fillColumnBullets_unused(XSLFTextBox box, List<String> points,
                                    double fontSize, double areaH, ThemeConfig cfg) {
         int count = points.size();
-        double lineH = fontSize * 1.35;
-        double spaceBefore = Math.max(10.0, (areaH - count * lineH) / (count + 1));
         for (int i = 0; i < count; i++) {
             XSLFTextParagraph para = (i == 0)
                     ? box.getTextParagraphs().get(0)
@@ -327,10 +376,68 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
             para.setBullet(true);
             para.setBulletCharacter("▸");
             para.setIndent(16.0);
-            para.setSpaceBefore(spaceBefore);
             para.setLineSpacing(130.0);
             XSLFTextRun run = para.addNewTextRun();
             run.setText(points.get(i));
+            run.setFontSize(fontSize);
+            run.setFontColor(cfg.bodyColor);
+            run.setFontFamily("微软雅黑");
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // 布局 D/E：图文并排
+    // ----------------------------------------------------------------
+
+    /**
+     * imageOnLeft=true 时图片在左 560px，文字在右；反之图片在右。
+     * Unsplash 图片获取失败时自动降级为 CLASSIC 布局。
+     */
+    private void addImageLayout(XMLSlideShow pptx, XSLFSlide slide,
+                                String headline, List<String> keyPoints,
+                                ThemeConfig cfg, boolean imageOnLeft) {
+        byte[] imgBytes = unsplashFetcher.fetchImage(headline != null ? headline : "abstract");
+        if (imgBytes == null || imgBytes.length == 0) {
+            addClassicLayout(slide, keyPoints, cfg);
+            return;
+        }
+
+        int imgX  = imageOnLeft ? 0   : 720;
+        int textX = imageOnLeft ? 590 : 20;
+        int colW  = 670;
+
+        // 嵌入图片
+        try {
+            XSLFPictureData picData = pptx.addPicture(imgBytes, XSLFPictureData.PictureType.JPEG);
+            XSLFPictureShape pic = slide.createPicture(picData);
+            pic.setAnchor(new Rectangle(imgX, 90, 560, 630));
+        } catch (Exception e) {
+            log.warn("Failed to embed Unsplash image, fallback to classic layout", e);
+            addClassicLayout(slide, keyPoints, cfg);
+            return;
+        }
+
+        // 文字区域：每条独立定位，垂直均匀分布
+        int count = keyPoints.size();
+        double startY  = 100.0;
+        double contentH = 600.0;
+        double itemH   = contentH / count;
+        double fontSize = Math.max(15.0, Math.min(22.0, itemH * 0.40));
+
+        for (int i = 0; i < count; i++) {
+            double itemY = startY + i * itemH;
+
+            XSLFTextBox accent = slide.createTextBox();
+            accent.setAnchor(new Rectangle(textX, (int)(itemY + itemH * 0.25), 5, (int)(itemH * 0.5)));
+            fillTextBoxBackground(accent, cfg.accentColor);
+
+            XSLFTextBox textBox = slide.createTextBox();
+            textBox.setAnchor(new Rectangle(textX + 14, (int) itemY, colW - 14, (int) itemH));
+            textBox.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            XSLFTextParagraph para = textBox.getTextParagraphs().get(0);
+            para.setLineSpacing(130.0);
+            XSLFTextRun run = para.addNewTextRun();
+            run.setText("▸  " + keyPoints.get(i));
             run.setFontSize(fontSize);
             run.setFontColor(cfg.bodyColor);
             run.setFontFamily("微软雅黑");
@@ -411,6 +518,99 @@ public class PptxGeneratorAdapter implements PptGeneratorPort {
                 }
             }
             return c;
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // Unsplash 图片获取
+    // ----------------------------------------------------------------
+
+    /**
+     * 调用 Unsplash Search API 获取与关键词匹配的横向图片，并下载原始字节。
+     * 结果按关键词缓存，避免同一 PPT 中重复请求。
+     * 任何网络 / 解析异常均静默处理，返回 null（调用方负责降级）。
+     */
+    static class UnsplashFetcher {
+
+        private static final String API_BASE = "https://api.unsplash.com";
+        private final String accessKey;
+        private final HttpClient http;
+        private final ObjectMapper mapper = new ObjectMapper();
+        /** 本次生成会话内缓存图片字节，key = 搜索词 */
+        private final Map<String, byte[]> cache = new ConcurrentHashMap<>();
+
+        UnsplashFetcher(String accessKey) {
+            this.accessKey = accessKey;
+            this.http = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(8))
+                    .build();
+        }
+
+        /**
+         * 用 query 搜索一张横向照片，返回 JPEG 字节；失败返回 null。
+         */
+        byte[] fetchImage(String query) {
+            return cache.computeIfAbsent(query, this::doFetch);
+        }
+
+        private byte[] doFetch(String query) {
+            try {
+                String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+                String searchUrl = API_BASE + "/search/photos?query=" + encoded
+                        + "&per_page=1&orientation=landscape";
+
+                HttpRequest searchReq = HttpRequest.newBuilder()
+                        .uri(URI.create(searchUrl))
+                        .header("Authorization", "Client-ID " + accessKey)
+                        .header("Accept-Version", "v1")
+                        .timeout(Duration.ofSeconds(10))
+                        .GET()
+                        .build();
+
+                HttpResponse<String> searchResp =
+                        http.send(searchReq, HttpResponse.BodyHandlers.ofString());
+
+                if (searchResp.statusCode() != 200) {
+                    log.warn("Unsplash search returned HTTP {}", searchResp.statusCode());
+                    return null;
+                }
+
+                // 解析 results[0].urls.small
+                JsonNode root = mapper.readTree(searchResp.body());
+                JsonNode results = root.path("results");
+                if (!results.isArray() || results.isEmpty()) {
+                    log.warn("Unsplash: no results for query={}", query);
+                    return null;
+                }
+                String imgUrl = results.get(0).path("urls").path("small").asText(null);
+                if (imgUrl == null || imgUrl.isBlank()) {
+                    return null;
+                }
+
+                // 下载图片
+                HttpRequest imgReq = HttpRequest.newBuilder()
+                        .uri(URI.create(imgUrl))
+                        .timeout(Duration.ofSeconds(15))
+                        .GET()
+                        .build();
+                HttpResponse<InputStream> imgResp =
+                        http.send(imgReq, HttpResponse.BodyHandlers.ofInputStream());
+                if (imgResp.statusCode() != 200) {
+                    log.warn("Unsplash image download returned HTTP {}", imgResp.statusCode());
+                    return null;
+                }
+                byte[] bytes = imgResp.body().readAllBytes();
+                log.info("Unsplash image fetched for query='{}', size={}B", query, bytes.length);
+                return bytes;
+
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                log.warn("Unsplash fetch interrupted for query={}", query);
+                return null;
+            } catch (Exception e) {
+                log.warn("Unsplash fetch failed for query={}: {}", query, e.getMessage());
+                return null;
+            }
         }
     }
 }

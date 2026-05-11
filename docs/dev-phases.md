@@ -237,7 +237,7 @@
 
 ---
 
-### Session 3.2 — Few-Shot / COT+Few-Shot Prompt 策略
+### Session 3.2 — Few-Shot / COT+Few-Shot Prompt 策略 
 
 **前置条件**：Session 1.2 完成  
 **参考文档**：`prompts/outline.md` §3、§4  
@@ -250,7 +250,7 @@
 
 ---
 
-### Session 3.3 — 多变体并行对比接口与前端对比视图
+### Session 3.3 — 多变体并行对比接口与前端对比视图 
 
 **前置条件**：Session 3.1、3.2、1.6 完成  
 **参考文档**：`api/project-outline.md` §POST /outlines/compare  

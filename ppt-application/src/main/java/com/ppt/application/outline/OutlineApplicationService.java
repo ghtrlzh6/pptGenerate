@@ -1,5 +1,6 @@
 package com.ppt.application.outline;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ppt.application.job.SseEmitterRegistry;
 import com.ppt.common.enums.ModelProvider;
 import com.ppt.common.enums.PromptStrategy;
@@ -42,6 +43,7 @@ public class OutlineApplicationService {
     private final OutlineGenerationDomainService domainService;
     private final AsyncJobPort asyncJobPort;
     private final SseEmitterRegistry sseRegistry;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public OutlineApplicationService(OutlineProjectRepository projectRepository,
                                      OutlineGenerationDomainService domainService,
@@ -224,5 +226,33 @@ public class OutlineApplicationService {
             chapters.add(chapter);
         }
         return chapters;
+    }
+
+    // ----------------------------------------------------------------
+    // 从对比结果应用大纲
+    // ----------------------------------------------------------------
+
+    /**
+     * 将对比结果中某个 variant 的 outlineJson 作为项目主版本保存。
+     *
+     * @param projectId   项目 ID
+     * @param outlineJson 目标 variant 的 outlineJson 字符串
+     */
+    public void applyComparisonResult(String projectId, String outlineJson) {
+        try {
+            GeneratedOutline generatedOutline = objectMapper.readValue(outlineJson, GeneratedOutline.class);
+            OutlineProject project = projectRepository.findById(projectId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_NOT_FOUND));
+            List<OutlineChapter> chapters = convertToChapters(generatedOutline, projectId);
+            project.setChapters(chapters);
+            project.setStatus(OutlineProject.ProjectStatus.OUTLINE_DONE);
+            projectRepository.save(project);
+            log.info("[OutlineApp] Applied comparison result to project: projectId={}", projectId);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("[OutlineApp] Failed to apply comparison result: projectId={}", projectId, e);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "应用对比结果失败：" + e.getMessage());
+        }
     }
 }

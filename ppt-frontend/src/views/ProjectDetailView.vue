@@ -20,6 +20,18 @@
         <!-- 操作栏 -->
         <el-card class="action-bar" shadow="never">
           <div class="action-row">
+            <!-- 模型 / 策略 选择 -->
+            <el-select v-model="selectedProvider" style="width:130px" placeholder="AI 模型">
+              <el-option label="DeepSeek" value="DEEPSEEK" />
+              <el-option label="Qwen" value="QWEN" />
+              <el-option label="GLM" value="GLM" />
+            </el-select>
+            <el-select v-model="selectedStrategy" style="width:160px" placeholder="Prompt 策略">
+              <el-option label="COT（思维链）" value="COT" />
+              <el-option label="Few-Shot（示例）" value="FEW_SHOT" />
+              <el-option label="COT+Few-Shot" value="COT_FEW_SHOT" />
+            </el-select>
+
             <!-- 生成大纲 -->
             <el-button
               type="primary"
@@ -29,6 +41,16 @@
               @click="handleGenerate"
             >
               {{ generating || isGenerating ? '生成中...' : '重新生成大纲' }}
+            </el-button>
+
+            <!-- 多模型对比 -->
+            <el-button
+              type="warning"
+              :icon="Operation"
+              :disabled="generating || isGenerating"
+              @click="$router.push(`/projects/${projectId}/compare`)"
+            >
+              多模型对比
             </el-button>
 
             <!-- 下载 PPTX -->
@@ -156,7 +178,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled, Operation } from '@element-plus/icons-vue'
 import { getProject, getOutline, triggerGenerate, downloadPptx } from '../api'
 
 const route = useRoute()
@@ -171,6 +193,8 @@ const sseMessage = ref('')
 const sseError = ref('')
 const stepIndex = ref(0)
 const selectedTheme = ref('BLUE_BUSINESS')
+const selectedProvider = ref('DEEPSEEK')
+const selectedStrategy = ref('COT')
 const expandedChapters = ref([])
 
 let eventSource = null
@@ -196,6 +220,13 @@ async function loadProject() {
   try {
     const res = await getProject(projectId)
     project.value = res.data
+    // 初始化选择器的默认值
+    if (project.value?.modelConfig?.provider) {
+      selectedProvider.value = project.value.modelConfig.provider
+    }
+    if (project.value?.promptStrategy) {
+      selectedStrategy.value = project.value.promptStrategy
+    }
     await loadOutline()
     // 若状态为 GENERATING，自动接入 SSE
     if (project.value?.status === 'OUTLINE_GENERATING') {
@@ -229,8 +260,8 @@ async function handleGenerate() {
   stepIndex.value = 0
   try {
     await triggerGenerate(projectId, {
-      promptStrategy: project.value?.promptStrategy,
-      modelProvider: project.value?.modelConfig?.provider
+      promptStrategy: selectedStrategy.value,
+      modelProvider: selectedProvider.value
     })
     subscribeSSE()
   } catch (e) {

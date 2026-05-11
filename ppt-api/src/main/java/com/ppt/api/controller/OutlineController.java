@@ -34,7 +34,6 @@ public class OutlineController {
     private final OutlineApplicationService outlineApplicationService;
     private final OutlineProjectRepository projectRepository;
     private final SseEmitterRegistry sseEmitterRegistry;
-
     public OutlineController(OutlineApplicationService outlineApplicationService,
                              OutlineProjectRepository projectRepository,
                              SseEmitterRegistry sseEmitterRegistry) {
@@ -178,3 +177,4 @@ public class OutlineController {
         }
     }
 }
+

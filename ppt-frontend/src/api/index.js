@@ -64,3 +64,17 @@ export async function downloadPptx(projectId, theme = 'BLUE_BUSINESS') {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// ---- Comparison ----
+
+export function compareOutlines(projectId, variants) {
+  return api.post('/outlines/compare', { projectId, variants })
+}
+
+export function getComparison(comparisonId) {
+  return api.get(`/outlines/comparisons/${comparisonId}`)
+}
+
+export function applyComparison(comparisonId, modelId) {
+  return api.post(`/outlines/comparisons/${comparisonId}/apply`, { modelId })
+}

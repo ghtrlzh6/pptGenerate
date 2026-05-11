@@ -191,4 +191,94 @@ class PromptRenderServiceTest {
         t.setUserTemplate(COT_USER_TEMPLATE);
         return t;
     }
+
+    // ----------------------------------------------------------------
+    // Session 3.2 验证：FEW_SHOT 策略渲染结果包含示例输入输出文本
+    // ----------------------------------------------------------------
+
+    private static final String FEW_SHOT_SYSTEM_TEMPLATE =
+            "你是一位资深 PPT 叙事设计专家。请参考以下示例的风格和结构，为用户的主题生成 PPT 大纲。\n\n" +
+            "【输出格式要求】\n" +
+            "- 必须严格输出合法 JSON，禁止输出任何解释性文字\n" +
+            "- 章节数：3-10，每章页数：1-8，每页要点：1-6 条，每条要点≤30字\n\n" +
+            "${fewShotExamplesText}";
+
+    private static final String FEW_SHOT_USER_TEMPLATE =
+            "请参考以上示例风格，为以下主题生成 PPT 大纲：\n\n" +
+            "主题：${sourceText}\n" +
+            "目标受众：${targetAudience}\n" +
+            "目标页数：约 ${targetPageCount} 页\n\n" +
+            "仅输出 JSON，不含任何解释或代码块标记。";
+
+    /** 模拟数据库中存储的 FEW_SHOT few_shot_examples JSON */
+    private static final String FEW_SHOT_EXAMPLES_JSON =
+            "[" +
+            "{\"input\":\"碳中和政策对企业的影响，目标受众：企业 CFO，目标页数：12\"," +
+            " \"output\":\"{\\\"chapters\\\":[{\\\"order\\\":1,\\\"title\\\":\\\"碳中和政策背景\\\"}]}\"}," +
+            "{\"input\":\"供应链数字化转型，目标受众：制造业 CTO，目标页数：10\"," +
+            " \"output\":\"{\\\"chapters\\\":[{\\\"order\\\":1,\\\"title\\\":\\\"数字化转型现状\\\"}]}\"}" +
+            "]";
+
+    @Test
+    @DisplayName("Session 3.2: FEW_SHOT 策略渲染结果中包含示例输入输出文本")
+    void should_render_few_shot_examples_into_system_prompt() {
+        PromptTemplate template = new PromptTemplate();
+        template.setGenType("OUTLINE");
+        template.setPromptStrategy("FEW_SHOT");
+        template.setLanguage("ZH");
+        template.setSystemTemplate(FEW_SHOT_SYSTEM_TEMPLATE);
+        template.setUserTemplate(FEW_SHOT_USER_TEMPLATE);
+        template.setFewShotExamples(FEW_SHOT_EXAMPLES_JSON);
+
+        Map<String, Object> variables = buildCotVariables("人工智能在医疗领域的应用", "医院管理层", 15);
+
+        PromptRenderService.RenderedPrompt result = renderService.renderBoth(template, variables);
+
+        // 验证 System Prompt 包含示例输入/输出文本
+        assertAll("FEW_SHOT 策略渲染验证",
+                () -> assertTrue(result.getSystemPrompt().contains("碳中和政策对企业的影响"),
+                        "System Prompt 应包含示例1的输入文本"),
+                () -> assertTrue(result.getSystemPrompt().contains("供应链数字化转型"),
+                        "System Prompt 应包含示例2的输入文本"),
+                () -> assertTrue(result.getSystemPrompt().contains("碳中和政策背景"),
+                        "System Prompt 应包含示例1的输出JSON内容"),
+                () -> assertTrue(result.getSystemPrompt().contains("数字化转型现状"),
+                        "System Prompt 应包含示例2的输出JSON内容"),
+                () -> assertFalse(result.getSystemPrompt().contains("${fewShotExamplesText}"),
+                        "System Prompt 不应含残余占位符"),
+                () -> assertTrue(result.getUserPrompt().contains("人工智能在医疗领域的应用"),
+                        "User Prompt 应包含 sourceText"),
+                () -> assertTrue(result.getUserPrompt().contains("医院管理层"),
+                        "User Prompt 应包含 targetAudience")
+        );
+    }
+
+    @Test
+    @DisplayName("Session 3.2: COT_FEW_SHOT 策略 — 示例含推理注释时渲染正确")
+    void should_render_cot_few_shot_examples_with_reasoning() {
+        PromptTemplate template = new PromptTemplate();
+        template.setGenType("OUTLINE");
+        template.setPromptStrategy("COT_FEW_SHOT");
+        template.setLanguage("ZH");
+        template.setSystemTemplate(FEW_SHOT_SYSTEM_TEMPLATE);
+        template.setUserTemplate(FEW_SHOT_USER_TEMPLATE);
+        // 含 reasoning 字段的 few_shot_examples
+        template.setFewShotExamples(
+                "[{\"input\":\"AI医疗，目标受众：院长，目标页数：15\"," +
+                " \"reasoning\":\"Step1: 主题=医疗AI\\\\nStep2: 结构=背景→技术→方案\"," +
+                " \"output\":\"{\\\"chapters\\\":[{\\\"order\\\":1,\\\"title\\\":\\\"AI医疗全景\\\"}]}\"}]");
+
+        Map<String, Object> variables = buildCotVariables("量子计算", "科技投资人", 10);
+
+        PromptRenderService.RenderedPrompt result = renderService.renderBoth(template, variables);
+
+        assertAll("COT_FEW_SHOT 推理注释渲染验证",
+                () -> assertTrue(result.getSystemPrompt().contains("// Step1"),
+                        "推理过程应以注释形式出现在 System Prompt 中"),
+                () -> assertTrue(result.getSystemPrompt().contains("AI医疗全景"),
+                        "示例输出内容应包含在 System Prompt 中"),
+                () -> assertFalse(result.getSystemPrompt().contains("${"),
+                        "System Prompt 不含残余占位符")
+        );
+    }
 }

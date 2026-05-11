@@ -5,6 +5,7 @@ public enum ErrorCode {
     PROJECT_NOT_FOUND(40401, "Project not found"),
     OUTLINE_NOT_GENERATED(40402, "Outline not generated"),
     DOCUMENT_NOT_FOUND(40403, "Document not found"),
+    RESOURCE_NOT_FOUND(40404, "Resource not found"),
     LLM_RATE_LIMITED(42901, "LLM rate limited"),
     LLM_CALL_FAILED(50001, "LLM call failed"),
     VECTOR_STORE_ERROR(50002, "Vector store error"),

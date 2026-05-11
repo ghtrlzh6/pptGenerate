@@ -1,5 +1,6 @@
 package com.ppt.domain.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,6 +31,7 @@ import java.util.List;
  * }
  * </pre>
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class GeneratedOutline {
 
     /** PPT 标题（LLM 生成，可与用户输入不同） */
@@ -44,6 +46,7 @@ public class GeneratedOutline {
     // ----------------------------------------------------------------
     // 嵌套类：章节
     // ----------------------------------------------------------------
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class GeneratedChapter {
 
         /** 章节顺序（从 1 开始） */
@@ -74,6 +77,7 @@ public class GeneratedOutline {
     // ----------------------------------------------------------------
     // 嵌套类：页面
     // ----------------------------------------------------------------
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class GeneratedPage {
 
         /** 章节内页面顺序（从 1 开始） */

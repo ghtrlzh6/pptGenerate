@@ -18,7 +18,7 @@
           size="large"
         >
           <el-form-item label="项目标题" prop="title">
-            <el-input v-model="form.title" placeholder="例：人工智能在医疗领域的应用" maxlength="255" show-word-limit />
+            <el-input v-model="form.title" placeholder="例：人工智能在医疗领域的应用" maxlength="100" show-word-limit />
           </el-form-item>
 
           <el-form-item label="输入类型" prop="sourceType">
@@ -29,13 +29,33 @@
           </el-form-item>
 
           <el-form-item label="主题描述 / 文档内容" prop="sourceText">
+            <!-- 长文档模式：显示上传按钮 -->
+            <div v-if="form.sourceType === 'DOCUMENT'" class="doc-upload-bar">
+              <el-upload
+                ref="uploadRef"
+                :auto-upload="false"
+                :show-file-list="false"
+                accept=".txt,.md,.text,.pdf"
+                :before-upload="() => false"
+                :on-change="handleFileChange"
+              >
+                <el-button :icon="fileUploading ? Loading : Upload" size="small" :loading="fileUploading">
+                  上传文档 (.txt / .md / .pdf)
+                </el-button>
+              </el-upload>
+              <span v-if="uploadedFileName" class="upload-filename">
+                <el-icon><Document /></el-icon> {{ uploadedFileName }}
+              </span>
+            </div>
             <el-input
               v-model="form.sourceText"
               type="textarea"
               :rows="form.sourceType === 'DOCUMENT' ? 10 : 4"
+              :maxlength="form.sourceType === 'TOPIC' ? 100 : undefined"
+              :show-word-limit="form.sourceType === 'TOPIC'"
               :placeholder="form.sourceType === 'TOPIC'
                 ? '描述你的 PPT 主题，例：探讨 AI 在影像诊断、药物研发、手术机器人三大方向的现状与挑战'
-                : '粘贴完整文档内容...'"
+                : '粘贴完整文档内容，或点击上方按钮上传 .txt / .md 文件'"
             />
           </el-form-item>
 
@@ -172,13 +192,48 @@
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Plus, Delete, MagicStick, DataAnalysis, InfoFilled } from '@element-plus/icons-vue'
-import { createProject, triggerGenerate, compareOutlines } from '../api'
+import { ArrowLeft, Plus, Delete, MagicStick, DataAnalysis, InfoFilled, Upload, Document, Loading } from '@element-plus/icons-vue'
+import { createProject, triggerGenerate, compareOutlines, parseDocument } from '../api'
 
 const router = useRouter()
 const formRef = ref()
 const submitting = ref(false)
 const generateMode = ref('SINGLE')
+const uploadedFileName = ref('')
+const fileUploading = ref(false)
+
+async function handleFileChange(file) {
+  const raw = file.raw
+  if (!raw) return
+  const ext = raw.name.split('.').pop().toLowerCase()
+  uploadedFileName.value = raw.name
+
+  if (ext === 'pdf') {
+    // PDF: call backend to extract text via PDFBox
+    fileUploading.value = true
+    try {
+      const res = await parseDocument(raw)
+      form.sourceText = res.data?.text ?? res.text ?? ''
+      ElMessage.success(`PDF 解析完成，共 ${form.sourceText.length} 字符`)
+    } catch (e) {
+      ElMessage.error('PDF 解析失败：' + e.message)
+      uploadedFileName.value = ''
+    } finally {
+      fileUploading.value = false
+    }
+  } else {
+    // TXT / MD: read locally via FileReader
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      form.sourceText = e.target.result
+    }
+    reader.onerror = () => {
+      ElMessage.error('文件读取失败，请检查文件格式')
+      uploadedFileName.value = ''
+    }
+    reader.readAsText(raw, 'UTF-8')
+  }
+}
 
 const form = reactive({
   title: '',
@@ -212,9 +267,24 @@ function addVariant() {
 }
 
 const rules = {
-  title: [{ required: true, message: '请输入项目标题', trigger: 'blur' }],
+  title: [
+    { required: true, message: '请输入项目标题', trigger: 'blur' },
+    { max: 100, message: '标题不超过 100 个字符', trigger: 'blur' }
+  ],
   sourceType: [{ required: true }],
-  sourceText: [{ required: true, message: '请输入主题描述或文档内容', trigger: 'blur' }]
+  sourceText: [
+    { required: true, message: '请输入主题描述或文档内容', trigger: 'blur' },
+    {
+      validator: (rule, value, callback) => {
+        if (form.sourceType === 'TOPIC' && value && value.length > 100) {
+          callback(new Error('主题描述不超过 100 个字符'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur'
+    }
+  ]
 }
 
 async function handleSubmit() {
@@ -281,5 +351,14 @@ async function handleSubmit() {
   background: #409eff; color: #fff;
   display: flex; align-items: center; justify-content: center;
   font-size: 12px; font-weight: 600; flex-shrink: 0;
+}
+.doc-upload-bar {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 8px;
+}
+.upload-filename {
+  font-size: 13px; color: #606266;
+  display: flex; align-items: center; gap: 4px;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 </style>

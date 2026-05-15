@@ -78,3 +78,39 @@ export function getComparison(comparisonId) {
 export function applyComparison(comparisonId, modelId) {
   return api.post(`/outlines/comparisons/${comparisonId}/apply`, { modelId })
 }
+
+// ---- Knowledge Documents ----
+
+export function listKnowledgeDocs(projectId, scope) {
+  return api.get('/knowledge/documents', { params: { projectId, scope } })
+}
+
+export function deleteKnowledgeDoc(docId) {
+  return api.delete(`/knowledge/documents/${docId}`)
+}
+
+export function retryIndexDoc(docId) {
+  return api.post(`/knowledge/documents/${docId}/retry`)
+}
+
+// ---- Document Parsing ----
+
+export function parseDocument(file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return api.post('/projects/parse-document', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 30000
+  })
+}
+
+// ---- Content Enrichment ----
+
+export function triggerEnrich(projectId, modelId) {
+  return api.post('/content/enrich', { projectId, modelId })
+}
+
+export function getEnrichStatus(jobId) {
+  return api.get('/content/enrich/status', { params: { jobId } })
+}
+

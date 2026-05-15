@@ -269,7 +269,7 @@
 
 ## Phase 4 — 文档索引与 RAG 内容补全（第 7-8 周）
 
-### Session 4.1 — 文档上传与文本提取
+### Session 4.1 — 文档上传与文本提取 [x]
 
 **前置条件**：Session 1.5 完成（`knowledge_document` 表已存在）  
 **参考文档**：`api/content-eval.md` §POST /knowledge/documents、`schema/rag.sql`  
@@ -284,7 +284,7 @@
 
 ---
 
-### Session 4.2 — 文档分块与 Embedding
+### Session 4.2 — 文档分块与 Embedding [x]
 
 **前置条件**：Session 4.1 完成  
 **参考文档**：`architecture.md` §6 流程C、`schema/rag.sql`  
@@ -298,7 +298,7 @@
 
 ---
 
-### Session 4.3 — Milvus 检索适配器（SINGLE_QUERY）
+### Session 4.3 — Milvus 检索适配器（SINGLE_QUERY）[x]
 
 **前置条件**：Session 4.2 完成  
 **参考文档**：`architecture.md` §11（Milvus集合设计）  
@@ -312,7 +312,7 @@
 
 ---
 
-### Session 4.4 — 内容浓缩服务
+### Session 4.4 — 内容浓缩服务 [x]
 
 **前置条件**：Session 4.3、1.3 完成  
 **参考文档**：`prompts/rag.md` §3（内容浓缩Prompt）  
@@ -326,7 +326,7 @@
 
 ---
 
-### Session 4.5 — 内容补全应用服务与 API
+### Session 4.5 — 内容补全应用服务与 API [x]
 
 **前置条件**：Session 4.3、4.4、1.6 完成  
 **参考文档**：`api/content-eval.md` §1、`architecture.md` §6 流程B  

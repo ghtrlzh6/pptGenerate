@@ -16,12 +16,17 @@ import com.ppt.domain.model.OutlineChapter;
 import com.ppt.domain.model.OutlinePage;
 import com.ppt.domain.model.OutlineProject;
 import com.ppt.domain.port.OutlineProjectRepository;
+import com.ppt.domain.port.TextExtractionPort;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -35,13 +40,40 @@ public class ProjectController {
     private final OutlineApplicationService outlineApplicationService;
     private final OutlineProjectRepository projectRepository;
     private final PptGenerationApplicationService pptGenerationService;
+    private final TextExtractionPort textExtractionPort;
+
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of("pdf", "txt", "md", "markdown");
 
     public ProjectController(OutlineApplicationService outlineApplicationService,
                              OutlineProjectRepository projectRepository,
-                             PptGenerationApplicationService pptGenerationService) {
+                             PptGenerationApplicationService pptGenerationService,
+                             TextExtractionPort textExtractionPort) {
         this.outlineApplicationService = outlineApplicationService;
         this.projectRepository = projectRepository;
         this.pptGenerationService = pptGenerationService;
+        this.textExtractionPort = textExtractionPort;
+    }
+
+    // ----------------------------------------------------------------
+    // POST /projects/parse-document — 解析文档返回纯文本
+    // ----------------------------------------------------------------
+
+    @PostMapping(value = "/parse-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<Map<String, Object>> parseDocument(
+            @RequestPart("file") MultipartFile file) throws Exception {
+
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "文件不能为空");
+        }
+        String filename = file.getOriginalFilename();
+        String ext = filename != null && filename.contains(".")
+                ? filename.substring(filename.lastIndexOf('.') + 1).toLowerCase() : "";
+        if (!ALLOWED_EXTENSIONS.contains(ext)) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "不支持的文件类型: " + ext + "，仅支持: pdf / txt / md");
+        }
+        String text = textExtractionPort.extract(file.getBytes(), filename);
+        return ApiResponse.ok(Map.of("text", text, "fileName", filename, "length", text.length()));
     }
 
     // ----------------------------------------------------------------

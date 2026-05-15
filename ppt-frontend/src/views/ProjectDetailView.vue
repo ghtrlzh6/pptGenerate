@@ -69,6 +69,17 @@
                 下载 PPTX
               </el-button>
             </div>
+
+            <!-- 补全内容 -->
+            <el-button
+              type="success"
+              :icon="DocumentChecked"
+              :loading="enriching"
+              :disabled="!hasOutline || enriching || isEnriching"
+              @click="handleEnrich"
+            >
+              {{ enriching || isEnriching ? '补全中...' : '补全内容' }}
+            </el-button>
           </div>
 
           <!-- SSE 进度条 -->
@@ -83,6 +94,21 @@
             <div v-if="sseMessage" class="sse-message">
               <el-icon class="is-loading"><Loading /></el-icon>
               {{ sseMessage }}
+            </div>
+          </div>
+
+          <!-- 内容补全进度 -->
+          <div v-if="enriching || isEnriching" class="progress-section">
+            <el-progress
+              :percentage="enrichProgress"
+              :status="enrichProgress >= 100 ? 'success' : ''"
+              striped
+              striped-flow
+              :duration="10"
+            />
+            <div v-if="enrichMessage" class="sse-message">
+              <el-icon class="is-loading"><Loading /></el-icon>
+              {{ enrichMessage }}
             </div>
           </div>
 
@@ -129,6 +155,24 @@
                   <div class="page-headline">
                     <el-icon size="14" color="#1565C0"><Document /></el-icon>
                     <span>{{ page.headline }}</span>
+                    <el-tag
+                      v-if="page.contentStatus === 'ENRICHED'"
+                      size="small"
+                      type="success"
+                      style="margin-left:8px"
+                    >已补全</el-tag>
+                    <el-tag
+                      v-else-if="page.contentStatus === 'RETRIEVING'"
+                      size="small"
+                      type="warning"
+                      style="margin-left:8px"
+                    >检索中</el-tag>
+                    <el-tag
+                      v-else-if="page.contentStatus === 'FAILED'"
+                      size="small"
+                      type="danger"
+                      style="margin-left:8px"
+                    >失败</el-tag>
                   </div>
                   <div class="keypoints-row">
                     <el-tag
@@ -140,6 +184,21 @@
                     >
                       {{ kp }}
                     </el-tag>
+                  </div>
+                  <!-- Enriched text (only show when ENRICHED) -->
+                  <div v-if="page.contentStatus === 'ENRICHED' && page.enrichedText" class="enriched-text">
+                    <el-divider content-position="left"><span style="font-size:12px;color:#909399">RAG 扩写内容</span></el-divider>
+                    <p class="enriched-paragraph">{{ page.enrichedText }}</p>
+                    <div v-if="page.citations?.length" class="citations-row">
+                      <span style="font-size:12px;color:#909399">引用：</span>
+                      <el-tag
+                        v-for="cit in page.citations"
+                        :key="cit.index"
+                        size="small"
+                        type="info"
+                        style="margin-right:4px"
+                      >[{{ cit.index }}] {{ cit.source }}</el-tag>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -169,6 +228,70 @@
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
+
+        <!-- 参考文档上传 -->
+        <el-card class="info-card" shadow="never">
+          <template #header>
+            <div class="card-header-row">
+              <span class="section-title"><el-icon><Upload /></el-icon> 参考文档</span>
+              <el-button size="small" text @click="loadDocuments">刷新</el-button>
+            </div>
+          </template>
+
+          <el-upload
+            action="/api/v1/knowledge/documents"
+            :data="{ scope: 'PROJECT', projectId: projectId }"
+            :accept="'.pdf,.txt,.md,.markdown'"
+            :before-upload="beforeUpload"
+            :on-success="onUploadSuccess"
+            :on-error="onUploadError"
+            :show-file-list="false"
+            :limit="10"
+            drag
+          >
+            <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+            <div class="el-upload__text">拖拽或 <em>点击上传</em> PDF / TXT / Markdown</div>
+            <template #tip>
+              <div class="el-upload__tip">文件大小 ≤ 50MB，上传后自动触发 RAG 索引</div>
+            </template>
+          </el-upload>
+
+          <!-- 已上传文档列表 -->
+          <el-table
+            v-if="documents.length > 0"
+            :data="documents"
+            style="margin-top:16px"
+            size="small"
+          >
+            <el-table-column prop="fileName" label="文件名" min-width="200" />
+            <el-table-column prop="charCount" label="字符数" width="100" />
+            <el-table-column prop="chunkCount" label="分块数" width="80" />
+            <el-table-column prop="status" label="索引状态" width="130">
+              <template #default="{ row }">
+                <el-tooltip
+                  v-if="row.status === 'FAILED' && row.errorMessage"
+                  :content="row.errorMessage"
+                  placement="top"
+                  :max-width="300"
+                >
+                  <el-tag :type="docStatusType(row.status)" size="small">{{ docStatusLabel(row.status) }}</el-tag>
+                </el-tooltip>
+                <el-tag v-else :type="docStatusType(row.status)" size="small">{{ docStatusLabel(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button
+                  v-if="row.status === 'FAILED' || row.status === 'PENDING'"
+                  type="primary" size="small" text
+                  @click="handleRetryIndex(row.docId)"
+                >重试</el-button>
+                <el-button type="danger" size="small" text @click="handleDeleteDoc(row.docId)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else-if="!loadingDocs" description="暂无参考文档" :image-size="60" />
+        </el-card>
       </template>
     </main>
   </div>
@@ -178,8 +301,8 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled, Operation } from '@element-plus/icons-vue'
-import { getProject, getOutline, triggerGenerate, downloadPptx } from '../api'
+import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled, Operation, Upload, UploadFilled, DocumentChecked } from '@element-plus/icons-vue'
+import { getProject, getOutline, triggerGenerate, downloadPptx, listKnowledgeDocs, deleteKnowledgeDoc, retryIndexDoc, triggerEnrich } from '../api'
 
 const route = useRoute()
 const projectId = route.params.id
@@ -197,10 +320,23 @@ const selectedProvider = ref('DEEPSEEK')
 const selectedStrategy = ref('COT')
 const expandedChapters = ref([])
 
+// ---- Content enrichment ----
+const enriching = ref(false)
+const enrichMessage = ref('')
+const enrichProgress = ref(0)
+
+// ---- Document upload ----
+const documents = ref([])
+const loadingDocs = ref(false)
+
 let eventSource = null
 
 const isGenerating = computed(() =>
   project.value?.status === 'OUTLINE_GENERATING'
+)
+
+const isEnriching = computed(() =>
+  project.value?.status === 'CONTENT_ENRICHING'
 )
 
 const hasOutline = computed(() =>
@@ -308,6 +444,131 @@ function subscribeSSE() {
   }
 }
 
+// ---- Enrich ----
+
+async function handleEnrich() {
+  enriching.value = true
+  enrichMessage.value = ''
+  enrichProgress.value = 0
+  try {
+    const res = await triggerEnrich(projectId, null)
+    const jobId = res.data?.jobId
+    if (jobId) subscribeEnrichSSE(jobId)
+  } catch (e) {
+    enriching.value = false
+    ElMessage.error(e.message)
+  }
+}
+
+function subscribeEnrichSSE(jobId) {
+  const url = `/api/v1/content/enrich/stream?jobId=${jobId}`
+  const enrichSource = new EventSource(url)
+
+  enrichSource.addEventListener('PROGRESS', e => {
+    const data = JSON.parse(e.data)
+    enrichMessage.value = data.message || ''
+    enrichProgress.value = data.progress || 0
+  })
+
+  enrichSource.addEventListener('DONE', async () => {
+    enrichProgress.value = 100
+    enrichMessage.value = '内容补全完成！'
+    enriching.value = false
+    enrichSource.close()
+    await loadProject()
+    ElMessage.success('内容补全完成！')
+  })
+
+  enrichSource.addEventListener('ERROR', e => {
+    const data = JSON.parse(e.data)
+    ElMessage.error(data.message || '内容补全失败')
+    enriching.value = false
+    enrichSource.close()
+  })
+
+  enrichSource.onerror = () => {
+    if (enriching.value) {
+      ElMessage.error('SSE 连接中断')
+      enriching.value = false
+    }
+    enrichSource.close()
+  }
+}
+
+// ---- Documents ----
+
+async function loadDocuments() {
+  loadingDocs.value = true
+  try {
+    const res = await listKnowledgeDocs(projectId)
+    documents.value = res.data?.items || []
+  } catch {
+    // 忽略错误
+  } finally {
+    loadingDocs.value = false
+  }
+}
+
+function beforeUpload(file) {
+  const allowed = ['.pdf', '.txt', '.md', '.markdown']
+  const ext = '.' + file.name.split('.').pop().toLowerCase()
+  if (!allowed.includes(ext)) {
+    ElMessage.error('仅支持 PDF / TXT / Markdown 格式')
+    return false
+  }
+  if (file.size > 50 * 1024 * 1024) {
+    ElMessage.error('文件大小不能超过 50MB')
+    return false
+  }
+  return true
+}
+
+function onUploadSuccess(response) {
+  if (response.code === 0) {
+    ElMessage.success('上传成功，正在建立索引...')
+    loadDocuments()
+  } else {
+    ElMessage.error(response.message || '上传失败')
+  }
+}
+
+function onUploadError() {
+  ElMessage.error('上传失败，请重试')
+}
+
+async function handleDeleteDoc(docId) {
+  try {
+    await deleteKnowledgeDoc(docId)
+    ElMessage.success('文档已删除')
+    loadDocuments()
+  } catch (e) {
+    ElMessage.error('删除失败：' + e.message)
+  }
+}
+
+async function handleRetryIndex(docId) {
+  try {
+    await retryIndexDoc(docId)
+    ElMessage.success('已重新触发索引，请稍候刷新查看结果')
+    // 延迟刷新让后端异步任务有时间启动
+    setTimeout(() => loadDocuments(), 2000)
+  } catch (e) {
+    ElMessage.error('重试失败：' + e.message)
+  }
+}
+
+function docStatusLabel(s) {
+  const map = { PENDING: '待处理', PROCESSING: '索引中', DONE: '已完成', FAILED: '失败' }
+  return map[s] || s
+}
+
+function docStatusType(s) {
+  if (s === 'DONE') return 'success'
+  if (s === 'FAILED') return 'danger'
+  if (s === 'PROCESSING') return 'warning'
+  return 'info'
+}
+
 // ---- Download ----
 
 async function handleDownload() {
@@ -340,7 +601,10 @@ function statusTagType(s) {
   return 'info'
 }
 
-onMounted(() => loadProject())
+onMounted(() => {
+  loadProject()
+  loadDocuments()
+})
 onUnmounted(() => { if (eventSource) eventSource.close() })
 </script>
 
@@ -385,6 +649,10 @@ onUnmounted(() => { if (eventSource) eventSource.close() })
 
 .keypoints-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .kp-tag { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+
+.enriched-text { margin-top: 10px; }
+.enriched-paragraph { font-size: 13px; color: #444; line-height: 1.8; margin: 6px 0 0; }
+.citations-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 
 /* Info card */
 .info-card {}

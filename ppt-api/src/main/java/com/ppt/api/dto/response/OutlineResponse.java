@@ -40,6 +40,8 @@ public class OutlineResponse {
         private String headline;
         private List<String> keyPoints;
         private String contentStatus;
+        private String enrichedText;
+        private List<CitationDto> citations;
 
         public String getPageId() { return pageId; }
         public void setPageId(String pageId) { this.pageId = pageId; }
@@ -51,6 +53,26 @@ public class OutlineResponse {
         public void setKeyPoints(List<String> keyPoints) { this.keyPoints = keyPoints; }
         public String getContentStatus() { return contentStatus; }
         public void setContentStatus(String contentStatus) { this.contentStatus = contentStatus; }
+        public String getEnrichedText() { return enrichedText; }
+        public void setEnrichedText(String enrichedText) { this.enrichedText = enrichedText; }
+        public List<CitationDto> getCitations() { return citations; }
+        public void setCitations(List<CitationDto> citations) { this.citations = citations; }
+    }
+
+    public static class CitationDto {
+        private int index;
+        private String source;
+        private String chunkId;
+        private String relevance;
+
+        public int getIndex() { return index; }
+        public void setIndex(int index) { this.index = index; }
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public String getChunkId() { return chunkId; }
+        public void setChunkId(String chunkId) { this.chunkId = chunkId; }
+        public String getRelevance() { return relevance; }
+        public void setRelevance(String relevance) { this.relevance = relevance; }
     }
 
     public String getProjectId() { return projectId; }

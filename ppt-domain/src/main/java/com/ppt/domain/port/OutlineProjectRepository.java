@@ -1,5 +1,6 @@
 package com.ppt.domain.port;
 
+import com.ppt.domain.model.OutlinePage;
 import com.ppt.domain.model.OutlineProject;
 
 import java.util.List;
@@ -65,4 +66,20 @@ public interface OutlineProjectRepository {
      * @param status    新状态
      */
     void updateStatus(String projectId, OutlineProject.ProjectStatus status);
+
+    /**
+     * 查询项目下所有页面（不含章节）
+     *
+     * @param projectId 项目 UUID
+     * @return 页面列表，按章节和页面顺序排序
+     */
+    List<OutlinePage> findPagesByProjectId(String projectId);
+
+    /**
+     * 更新单个页面的内容补全状态
+     *
+     * @param pageId 页面 UUID
+     * @param status 新状态
+     */
+    void updatePageContentStatus(String pageId, OutlinePage.ContentStatus status);
 }

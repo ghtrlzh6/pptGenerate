@@ -10,16 +10,19 @@ import com.ppt.common.enums.ModelProvider;
 import com.ppt.common.enums.PromptStrategy;
 import com.ppt.common.exception.BusinessException;
 import com.ppt.common.exception.ErrorCode;
+import com.ppt.domain.model.EnrichedContent;
 import com.ppt.domain.model.OutlineChapter;
 import com.ppt.domain.model.OutlinePage;
 import com.ppt.domain.model.OutlineProject;
 import com.ppt.domain.port.OutlineProjectRepository;
+import com.ppt.domain.port.PageContentRepository;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -33,12 +36,15 @@ public class OutlineController {
 
     private final OutlineApplicationService outlineApplicationService;
     private final OutlineProjectRepository projectRepository;
+    private final PageContentRepository pageContentRepository;
     private final SseEmitterRegistry sseEmitterRegistry;
     public OutlineController(OutlineApplicationService outlineApplicationService,
                              OutlineProjectRepository projectRepository,
+                             PageContentRepository pageContentRepository,
                              SseEmitterRegistry sseEmitterRegistry) {
         this.outlineApplicationService = outlineApplicationService;
         this.projectRepository = projectRepository;
+        this.pageContentRepository = pageContentRepository;
         this.sseEmitterRegistry = sseEmitterRegistry;
     }
 
@@ -157,8 +163,28 @@ public class OutlineController {
                         pdto.setOrder(pg.getPageOrder());
                         pdto.setHeadline(pg.getHeadline());
                         pdto.setKeyPoints(pg.getKeyPoints());
-                        pdto.setContentStatus(pg.getContentStatus() != null
-                                ? pg.getContentStatus().name() : "PENDING");
+                        String cs = pg.getContentStatus() != null
+                                ? pg.getContentStatus().name() : "PENDING";
+                        pdto.setContentStatus(cs);
+
+                        // Populate enriched content if available
+                        if (OutlinePage.ContentStatus.ENRICHED.name().equals(cs)) {
+                            pageContentRepository.findContentByPageId(pg.getPageId())
+                                    .ifPresent(ec -> {
+                                        pdto.setEnrichedText(ec.getEnrichedText());
+                                        if (ec.getCitations() != null) {
+                                            pdto.setCitations(ec.getCitations().stream()
+                                                    .map(c -> {
+                                                        OutlineResponse.CitationDto dto = new OutlineResponse.CitationDto();
+                                                        dto.setIndex(c.getIndex());
+                                                        dto.setSource(c.getSource());
+                                                        dto.setChunkId(c.getChunkId());
+                                                        dto.setRelevance(c.getRelevance());
+                                                        return dto;
+                                                    }).collect(Collectors.toList()));
+                                        }
+                                    });
+                        }
                         return pdto;
                     }).collect(Collectors.toList()));
                 }

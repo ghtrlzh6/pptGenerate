@@ -197,6 +197,33 @@ public class OutlineProjectRepositoryImpl implements OutlineProjectRepository {
     }
 
     // ----------------------------------------------------------------
+    // findPagesByProjectId
+    // ----------------------------------------------------------------
+
+    @Override
+    public List<OutlinePage> findPagesByProjectId(String projectId) {
+        List<PptPageDO> pageDOs = pageMapper.selectList(
+                new LambdaQueryWrapper<PptPageDO>()
+                        .eq(PptPageDO::getProjectId, projectId)
+                        .orderByAsc(PptPageDO::getPageOrder));
+        return pageDOs.stream().map(this::toPageDomain).collect(Collectors.toList());
+    }
+
+    // ----------------------------------------------------------------
+    // updatePageContentStatus
+    // ----------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public void updatePageContentStatus(String pageId, OutlinePage.ContentStatus status) {
+        pageMapper.update(null,
+                new LambdaUpdateWrapper<PptPageDO>()
+                        .eq(PptPageDO::getPageId, pageId)
+                        .set(PptPageDO::getContentStatus, status.name())
+                        .set(PptPageDO::getUpdatedAt, LocalDateTime.now()));
+    }
+
+    // ----------------------------------------------------------------
     // 私有辅助：查询
     // ----------------------------------------------------------------
 

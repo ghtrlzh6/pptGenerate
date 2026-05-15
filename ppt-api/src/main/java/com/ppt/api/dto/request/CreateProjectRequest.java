@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
 public class CreateProjectRequest {
 
     @NotBlank(message = "title must not be blank")
-    @Size(max = 255, message = "title must not exceed 255 characters")
+    @Size(max = 100, message = "title must not exceed 100 characters")
     private String title;
 
     @NotBlank(message = "sourceType must not be blank")

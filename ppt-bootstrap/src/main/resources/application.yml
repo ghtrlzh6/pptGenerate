@@ -84,7 +84,7 @@ milvus:
   port: ${MILVUS_PORT:19530}
   database: default
   global-collection: ppt_global_knowledge
-  vector-dimension: 1536
+  vector-dimension: 1024
   index:
     type: HNSW
     metric-type: COSINE

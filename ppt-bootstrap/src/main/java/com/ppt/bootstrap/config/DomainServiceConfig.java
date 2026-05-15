@@ -3,6 +3,7 @@ package com.ppt.bootstrap.config;
 import com.ppt.domain.port.LlmOutputValidatorPort;
 import com.ppt.domain.port.LlmPort;
 import com.ppt.domain.port.PromptTemplatePort;
+import com.ppt.domain.service.ContentCondensationService;
 import com.ppt.domain.service.LlmRetryService;
 import com.ppt.domain.service.OutlineGenerationDomainService;
 import com.ppt.domain.service.PromptRenderService;
@@ -25,6 +26,14 @@ public class DomainServiceConfig {
     @Bean
     public LlmRetryService llmRetryService(LlmPort llmPort, LlmOutputValidatorPort validator) {
         return new LlmRetryService(llmPort, validator);
+    }
+
+    @Bean
+    public ContentCondensationService contentCondensationService(
+            PromptTemplatePort promptTemplatePort,
+            PromptRenderService promptRenderService,
+            LlmPort llmPort) {
+        return new ContentCondensationService(promptTemplatePort, promptRenderService, llmPort);
     }
 
     @Bean

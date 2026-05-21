@@ -85,7 +85,7 @@ const loading = ref(false)
 const projects = ref([])
 const total = ref(0)
 const currentPage = ref(1)
-const pageSize = 10
+const pageSize = 12
 
 async function loadProjects(page = currentPage.value) {
   loading.value = true

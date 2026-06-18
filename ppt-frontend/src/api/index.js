@@ -65,6 +65,13 @@ export async function downloadPptx(projectId, theme = 'BLUE_BUSINESS') {
   URL.revokeObjectURL(url)
 }
 
+export function previewPptx(projectId, theme = 'BLUE_BUSINESS') {
+  return api.get(`/projects/${projectId}/preview/ppt`, {
+    params: { theme },
+    timeout: 120000
+  })
+}
+
 // ---- Comparison ----
 
 export function compareOutlines(projectId, variants) {

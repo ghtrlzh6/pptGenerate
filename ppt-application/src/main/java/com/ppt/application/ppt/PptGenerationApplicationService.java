@@ -2,9 +2,11 @@ package com.ppt.application.ppt;
 
 import com.ppt.common.exception.BusinessException;
 import com.ppt.common.exception.ErrorCode;
+import com.ppt.domain.model.PptPreview;
 import com.ppt.domain.model.PptTheme;
 import com.ppt.domain.port.OutlineProjectRepository;
 import com.ppt.domain.port.PptGeneratorPort;
+import com.ppt.domain.port.PptPreviewRenderPort;
 import org.springframework.stereotype.Service;
 
 /**
@@ -14,11 +16,14 @@ import org.springframework.stereotype.Service;
 public class PptGenerationApplicationService {
 
     private final PptGeneratorPort pptGeneratorPort;
+    private final PptPreviewRenderPort pptPreviewRenderPort;
     private final OutlineProjectRepository projectRepository;
 
     public PptGenerationApplicationService(PptGeneratorPort pptGeneratorPort,
+                                           PptPreviewRenderPort pptPreviewRenderPort,
                                            OutlineProjectRepository projectRepository) {
         this.pptGeneratorPort = pptGeneratorPort;
+        this.pptPreviewRenderPort = pptPreviewRenderPort;
         this.projectRepository = projectRepository;
     }
 
@@ -36,6 +41,11 @@ public class PptGenerationApplicationService {
 
         PptTheme pptTheme = parsePptTheme(theme);
         return pptGeneratorPort.generate(projectId, pptTheme);
+    }
+
+    public PptPreview previewPptx(String projectId, String theme) {
+        byte[] pptxBytes = generatePptx(projectId, theme);
+        return pptPreviewRenderPort.render(pptxBytes);
     }
 
     private PptTheme parsePptTheme(String theme) {

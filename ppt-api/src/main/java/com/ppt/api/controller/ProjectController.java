@@ -3,6 +3,7 @@ package com.ppt.api.controller;
 import com.ppt.api.dto.request.CreateProjectRequest;
 import com.ppt.api.dto.response.ApiResponse;
 import com.ppt.api.dto.response.PagedResponse;
+import com.ppt.api.dto.response.PptPreviewResponse;
 import com.ppt.api.dto.response.ProjectDetailResponse;
 import com.ppt.api.dto.response.ProjectSummaryResponse;
 import com.ppt.application.outline.OutlineApplicationService;
@@ -15,6 +16,7 @@ import com.ppt.common.exception.ErrorCode;
 import com.ppt.domain.model.OutlineChapter;
 import com.ppt.domain.model.OutlinePage;
 import com.ppt.domain.model.OutlineProject;
+import com.ppt.domain.model.PptPreview;
 import com.ppt.domain.port.OutlineProjectRepository;
 import com.ppt.domain.port.TextExtractionPort;
 import jakarta.validation.Valid;
@@ -198,6 +200,27 @@ public class ProjectController {
                 .header("Content-Disposition", "attachment; filename=\"" + filename + "\"")
                 .header("Content-Length", String.valueOf(pptxBytes.length))
                 .body(pptxBytes);
+    }
+
+    @GetMapping("/{projectId}/preview/ppt")
+    public ApiResponse<PptPreviewResponse> previewPptx(
+            @PathVariable("projectId") String projectId,
+            @RequestParam(name = "theme", defaultValue = "BLUE_BUSINESS") String theme) {
+
+        PptPreview preview = pptGenerationService.previewPptx(projectId, theme);
+        PptPreviewResponse response = new PptPreviewResponse();
+        response.setProjectId(projectId);
+        response.setTheme(theme);
+        response.setSlideCount(preview.getSlideCount());
+        response.setWidth(preview.getWidth());
+        response.setHeight(preview.getHeight());
+        response.setSlides(preview.getSlides().stream().map(slide -> {
+            PptPreviewResponse.SlideDto dto = new PptPreviewResponse.SlideDto();
+            dto.setPageNumber(slide.getPageNumber());
+            dto.setImageUrl("data:" + slide.getContentType() + ";base64," + slide.getBase64());
+            return dto;
+        }).collect(Collectors.toList()));
+        return ApiResponse.ok(response);
     }
 
     // ----------------------------------------------------------------

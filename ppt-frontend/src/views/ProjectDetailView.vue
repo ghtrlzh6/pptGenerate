@@ -61,6 +61,13 @@
                 <el-option label="深色科技" value="DARK_TECH" />
               </el-select>
               <el-button
+                :loading="previewLoading"
+                :disabled="!hasOutline || previewLoading"
+                @click="handlePreview"
+              >
+                Preview PPT
+              </el-button>
+              <el-button
                 :icon="Download"
                 :loading="downloading"
                 :disabled="!hasOutline || downloading"
@@ -294,6 +301,36 @@
         </el-card>
       </template>
     </main>
+
+    <el-dialog
+      v-model="previewVisible"
+      title="PPT Preview"
+      width="86vw"
+      top="4vh"
+      class="ppt-preview-dialog"
+      destroy-on-close
+    >
+      <div v-if="previewLoading" class="preview-loading">
+        <el-skeleton :rows="6" animated />
+      </div>
+      <el-empty v-else-if="!previewSlides.length" description="No preview available" />
+      <div v-else class="preview-slides">
+        <div
+          v-for="slide in previewSlides"
+          :key="slide.pageNumber"
+          class="preview-slide"
+        >
+          <div class="preview-slide-title">Slide {{ slide.pageNumber }}</div>
+          <img :src="slide.imageUrl" :alt="`Slide ${slide.pageNumber}`" />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="previewVisible = false">Close</el-button>
+        <el-button type="primary" :loading="downloading" @click="handleDownload">
+          Download PPTX
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -302,7 +339,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled, Operation, Upload, UploadFilled, DocumentChecked } from '@element-plus/icons-vue'
-import { getProject, getOutline, triggerGenerate, downloadPptx, listKnowledgeDocs, deleteKnowledgeDoc, retryIndexDoc, triggerEnrich } from '../api'
+import { getProject, getOutline, triggerGenerate, downloadPptx, previewPptx, listKnowledgeDocs, deleteKnowledgeDoc, retryIndexDoc, triggerEnrich } from '../api'
 
 const route = useRoute()
 const projectId = route.params.id
@@ -312,6 +349,9 @@ const project = ref(null)
 const outline = ref(null)
 const generating = ref(false)
 const downloading = ref(false)
+const previewLoading = ref(false)
+const previewVisible = ref(false)
+const previewSlides = ref([])
 const sseMessage = ref('')
 const sseError = ref('')
 const stepIndex = ref(0)
@@ -571,6 +611,21 @@ function docStatusType(s) {
 
 // ---- Download ----
 
+async function handlePreview() {
+  previewVisible.value = true
+  previewLoading.value = true
+  previewSlides.value = []
+  try {
+    const res = await previewPptx(projectId, selectedTheme.value)
+    previewSlides.value = res.data?.slides || []
+  } catch (e) {
+    ElMessage.error('Preview failed: ' + e.message)
+    previewVisible.value = false
+  } finally {
+    previewLoading.value = false
+  }
+}
+
 async function handleDownload() {
   downloading.value = true
   try {
@@ -631,6 +686,13 @@ onUnmounted(() => { if (eventSource) eventSource.close() })
 .action-bar {}
 .action-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .download-group { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.preview-loading { padding: 24px; }
+.preview-slides { max-height: 72vh; overflow-y: auto; padding: 4px 10px 12px; background: #f5f7fa; }
+.preview-slide { max-width: 960px; margin: 0 auto 18px; }
+.preview-slide-title { margin: 4px 0 8px; font-size: 13px; color: #606266; font-weight: 600; }
+.preview-slide img { display: block; width: 100%; border: 1px solid #dcdfe6; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(31, 45, 61, 0.08); }
+:deep(.ppt-preview-dialog .el-dialog__body) { padding: 10px 18px; background: #f5f7fa; }
 
 .progress-section { margin-top: 24px; }
 .sse-message { margin-top: 12px; color: #606266; font-size: 14px; display: flex; align-items: center; gap: 6px; }

@@ -45,6 +45,10 @@ export function getOutline(projectId) {
   return api.get(`/projects/${projectId}/outlines`)
 }
 
+export function updateOutline(projectId, outline) {
+  return api.put(`/projects/${projectId}/outlines`, outline)
+}
+
 // ---- PPTX Download ----
 
 export function downloadPptxUrl(projectId, theme = 'BLUE_BUSINESS') {

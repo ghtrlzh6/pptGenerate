@@ -123,6 +123,7 @@ public class OutlineController {
                                         : java.util.UUID.randomUUID().toString(),
                                 chapter.getChapterId(), projectId,
                                 pdto.getOrder(), pdto.getHeadline(), pdto.getKeyPoints());
+                        page.setContentStatus(parseContentStatus(pdto.getContentStatus()));
                         chapter.addPage(page);
                     });
                 }
@@ -200,6 +201,17 @@ public class OutlineController {
         } catch (Exception e) {
             throw new BusinessException(ErrorCode.PARAM_INVALID,
                     fieldName + ": invalid value '" + value + "'");
+        }
+    }
+
+    private OutlinePage.ContentStatus parseContentStatus(String value) {
+        if (value == null || value.isBlank()) {
+            return OutlinePage.ContentStatus.PENDING;
+        }
+        try {
+            return OutlinePage.ContentStatus.valueOf(value.toUpperCase());
+        } catch (Exception e) {
+            return OutlinePage.ContentStatus.PENDING;
         }
     }
 }

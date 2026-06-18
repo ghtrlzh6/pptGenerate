@@ -137,7 +137,24 @@
             </div>
           </template>
 
-          <el-collapse v-model="expandedChapters">
+          <div class="outline-actions">
+            <template v-if="outlineEditing">
+              <el-button size="small" @click="cancelOutlineEdit">取消</el-button>
+              <el-button size="small" type="primary" :loading="savingOutline" @click="saveOutlineEdit">保存大纲</el-button>
+            </template>
+            <el-button
+              v-else
+              size="small"
+              type="primary"
+              plain
+              :disabled="isGenerating || isEnriching"
+              @click="startOutlineEdit"
+            >
+              编辑大纲
+            </el-button>
+          </div>
+
+          <el-collapse v-if="!outlineEditing" v-model="expandedChapters">
             <el-collapse-item
               v-for="chapter in outline.chapters"
               :key="chapter.chapterId"
@@ -211,6 +228,73 @@
               </div>
             </el-collapse-item>
           </el-collapse>
+
+          <div v-else class="outline-editor">
+            <div
+              v-for="(chapter, chapterIndex) in editableOutline.chapters"
+              :key="chapter.chapterId"
+              class="edit-chapter"
+            >
+              <div class="edit-chapter-head">
+                <el-tag type="primary" size="small">Chapter {{ chapterIndex + 1 }}</el-tag>
+                <el-input
+                  v-model="chapter.title"
+                  maxlength="80"
+                  show-word-limit
+                  placeholder="章节标题"
+                />
+              </div>
+              <el-input
+                v-model="chapter.speakerNotes"
+                type="textarea"
+                :rows="2"
+                maxlength="300"
+                show-word-limit
+                placeholder="章节演讲备注"
+              />
+
+              <div class="edit-pages">
+                <div
+                  v-for="(page, pageIndex) in chapter.pages"
+                  :key="page.pageId"
+                  class="edit-page"
+                >
+                  <div class="edit-page-head">
+                    <el-tag size="small" type="info">Slide {{ pageIndex + 1 }}</el-tag>
+                    <el-input
+                      v-model="page.headline"
+                      maxlength="100"
+                      show-word-limit
+                      placeholder="页面标题"
+                    />
+                  </div>
+                  <div class="edit-keypoints">
+                    <div
+                      v-for="(kp, kpIndex) in page.keyPoints"
+                      :key="kpIndex"
+                      class="edit-keypoint"
+                    >
+                      <el-input
+                        v-model="page.keyPoints[kpIndex]"
+                        maxlength="120"
+                        show-word-limit
+                        :placeholder="`要点 ${kpIndex + 1}`"
+                      />
+                      <el-button text type="danger" @click="removeKeyPoint(page, kpIndex)">删除</el-button>
+                    </div>
+                    <el-button
+                      size="small"
+                      plain
+                      :disabled="page.keyPoints.length >= 8"
+                      @click="addKeyPoint(page)"
+                    >
+                      添加要点
+                    </el-button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </el-card>
 
         <!-- 空状态：大纲未生成 -->
@@ -339,7 +423,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, MagicStick, Download, Loading, List, Document, InfoFilled, Operation, Upload, UploadFilled, DocumentChecked } from '@element-plus/icons-vue'
-import { getProject, getOutline, triggerGenerate, downloadPptx, previewPptx, listKnowledgeDocs, deleteKnowledgeDoc, retryIndexDoc, triggerEnrich } from '../api'
+import { getProject, getOutline, updateOutline, triggerGenerate, downloadPptx, previewPptx, listKnowledgeDocs, deleteKnowledgeDoc, retryIndexDoc, triggerEnrich } from '../api'
 
 const route = useRoute()
 const projectId = route.params.id
@@ -359,6 +443,9 @@ const selectedTheme = ref('BLUE_BUSINESS')
 const selectedProvider = ref('DEEPSEEK')
 const selectedStrategy = ref('COT')
 const expandedChapters = ref([])
+const outlineEditing = ref(false)
+const savingOutline = ref(false)
+const editableOutline = ref({ chapters: [] })
 
 // ---- Content enrichment ----
 const enriching = ref(false)
@@ -419,11 +506,97 @@ async function loadOutline() {
   try {
     const res = await getOutline(projectId)
     outline.value = res.data
+    outlineEditing.value = false
     if (outline.value?.chapters?.length > 0) {
       expandedChapters.value = [outline.value.chapters[0]?.chapterId]
     }
   } catch {
     // 大纲尚未生成时忽略错误
+  }
+}
+
+function cloneOutline(source) {
+  return JSON.parse(JSON.stringify(source || { chapters: [] }))
+}
+
+function startOutlineEdit() {
+  editableOutline.value = cloneOutline(outline.value)
+  editableOutline.value.chapters = editableOutline.value.chapters || []
+  editableOutline.value.chapters.forEach(chapter => {
+    chapter.pages = chapter.pages || []
+    chapter.pages.forEach(page => {
+      page.keyPoints = Array.isArray(page.keyPoints) ? page.keyPoints : []
+    })
+  })
+  outlineEditing.value = true
+}
+
+function cancelOutlineEdit() {
+  outlineEditing.value = false
+  editableOutline.value = { chapters: [] }
+}
+
+function addKeyPoint(page) {
+  if (!Array.isArray(page.keyPoints)) page.keyPoints = []
+  if (page.keyPoints.length < 8) {
+    page.keyPoints.push('')
+  }
+}
+
+function removeKeyPoint(page, index) {
+  page.keyPoints.splice(index, 1)
+}
+
+function normalizeEditableOutline() {
+  const draft = cloneOutline(editableOutline.value)
+  draft.projectId = projectId
+  draft.chapters = (draft.chapters || []).map((chapter, chapterIndex) => ({
+    ...chapter,
+    order: chapterIndex + 1,
+    title: (chapter.title || '').trim(),
+    speakerNotes: (chapter.speakerNotes || '').trim(),
+    pages: (chapter.pages || []).map((page, pageIndex) => ({
+      ...page,
+      order: pageIndex + 1,
+      headline: (page.headline || '').trim(),
+      keyPoints: (page.keyPoints || []).map(kp => (kp || '').trim()).filter(Boolean),
+      contentStatus: page.contentStatus || 'PENDING'
+    }))
+  }))
+  return draft
+}
+
+function validateOutlineDraft(draft) {
+  for (const chapter of draft.chapters || []) {
+    if (!chapter.title) return '章节标题不能为空'
+    for (const page of chapter.pages || []) {
+      if (!page.headline) return '页面标题不能为空'
+      if (!page.keyPoints?.length) return '每页至少保留一个要点'
+    }
+  }
+  return ''
+}
+
+async function saveOutlineEdit() {
+  const draft = normalizeEditableOutline()
+  const error = validateOutlineDraft(draft)
+  if (error) {
+    ElMessage.warning(error)
+    return
+  }
+
+  savingOutline.value = true
+  try {
+    await updateOutline(projectId, draft)
+    outline.value = draft
+    outlineEditing.value = false
+    editableOutline.value = { chapters: [] }
+    await loadOutline()
+    ElMessage.success('大纲已保存')
+  } catch (e) {
+    ElMessage.error('保存失败：' + e.message)
+  } finally {
+    savingOutline.value = false
   }
 }
 
@@ -704,10 +877,23 @@ onUnmounted(() => { if (eventSource) eventSource.close() })
 
 .chapter-title { display: flex; align-items: center; gap: 4px; font-weight: 500; width: 100%; }
 .chapter-page-count { margin-left: auto; font-size: 12px; color: #909399; padding-right: 12px; }
+.outline-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 12px; }
 
 .pages-list { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
 .page-item { background: #fafafa; border-radius: 8px; padding: 12px 16px; border: 1px solid #f0f0f0; }
 .page-headline { display: flex; align-items: center; gap: 6px; font-weight: 500; margin-bottom: 8px; }
+
+.outline-editor { display: flex; flex-direction: column; gap: 16px; }
+.edit-chapter { border: 1px solid #e4e7ed; border-radius: 8px; padding: 14px; background: #fff; }
+.edit-chapter-head,
+.edit-page-head,
+.edit-keypoint { display: flex; align-items: center; gap: 10px; }
+.edit-chapter-head { margin-bottom: 10px; }
+.edit-pages { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.edit-page { padding: 12px; border: 1px solid #ebeef5; border-radius: 8px; background: #fafafa; }
+.edit-page-head { margin-bottom: 10px; }
+.edit-keypoints { display: flex; flex-direction: column; gap: 8px; }
+.edit-keypoint .el-button { flex: 0 0 auto; }
 
 .keypoints-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .kp-tag { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }

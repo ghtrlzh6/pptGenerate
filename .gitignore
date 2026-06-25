@@ -1,2 +1,38 @@
+# Local environment and secrets
 .env
+.env.*
+!.env.example
 **/application-local.yml
+
+# IDE and assistant-local settings
+.vscode/
+.idea/
+.claude/
+
+# Logs
+*.log
+logs/
+
+# Java / Maven build output
+target/
+**/target/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+.vite/
+
+# Python local environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Generated presentations and temporary working files
+outputs/
+work/
+~$*
+
+# OS files
+.DS_Store
+Thumbs.db

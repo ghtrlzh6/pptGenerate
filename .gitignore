@@ -31,6 +31,7 @@ __pycache__/
 # Generated presentations and temporary working files
 outputs/
 work/
+scripts/
 ~$*
 
 # OS files
